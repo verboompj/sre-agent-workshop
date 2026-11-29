@@ -14,7 +14,7 @@ resource-name collisions.
 
 ## 🚀 Start a scenario
 
-1. Select [**Use this template**](https://github.com/JoranBergfeld/sre-agent-workshop/generate).
+1. Select [**Use this template**](https://github.com/verboompj/sre-agent-workshop/generate).
 2. Create a repository you control, then clone it:
 
    ```bash
