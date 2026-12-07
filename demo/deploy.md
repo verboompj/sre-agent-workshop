@@ -63,6 +63,14 @@ Expected: pool Started, HTTP 200, owned monitoring resources, CPU association
 present, and fresh VM02 events. Missing telemetry is a failure.
 Omit `--baseline` to skip guest Run Command.
 
+```text
+[PASS] VM running, Monitor Agent healthy, CPU collection present
+[PASS] IIS pool Started, HTTP 200
+[PASS] Demo monitoring ownership and targets
+[PASS] Fresh VM02 events
+[PENDING] IIS alert remains disabled; fault detection not verified
+```
+
 ## 4. Enable the proven alert
 
 After a separately approved fault and recovery, use the actual observed event

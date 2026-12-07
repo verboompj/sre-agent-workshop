@@ -261,6 +261,18 @@ test('guest baseline failure is not reported as healthy', () => {
   const result = run('validate-vm02-iis.sh', ['--baseline'], 'bad-baseline');
   assert.notEqual(result.status, 0);
   assert.match(result.commands, /vm run-command invoke/);
+  assert.doesNotMatch(result.stdout, /\[PASS\].*IIS|Validation checks passed/);
+});
+
+test('validator gives a readable health summary without claiming disabled alert readiness', () => {
+  const result = run('validate-vm02-iis.sh', ['--baseline'], 'owned');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /\[PASS\] VM running, Monitor Agent healthy, CPU collection present/);
+  assert.match(result.stdout, /\[PASS\] IIS pool Started, HTTP 200/);
+  assert.match(result.stdout, /\[PASS\] Demo monitoring ownership and targets/);
+  assert.match(result.stdout, /\[PASS\] Fresh VM02 events/);
+  assert.match(result.stdout, /\[PENDING\].*alert remains disabled/);
+  assert.doesNotMatch(result.stdout, /PrimaryResult|Incident ready|All good/);
 });
 
 test('Azure deployment failure is propagated', () => {
