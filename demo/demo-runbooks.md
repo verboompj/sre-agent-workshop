@@ -54,6 +54,11 @@ After recovery, enable the proven signature using [Deploy](./deploy.md).
 Test actual alert delivery during a later approved repeat. Historical failure
 events may keep the alert active until the five-minute window expires.
 
+The [existing IIS alert](../scenarios/iis-app-pool/infra/bicep/modules/alert.bicep)
+uses Windows events collected by a DCR: stopped/terminated descriptions from
+IIS sources or the System log. The demo keeps this event-based model, scoped
+to VM02 and its proven pool signature. No periodic guest monitor is installed.
+
 ## App Service HTTP 500 / Copilot Handover
 
 Reference: [Cloud Agent Handover](../scenarios/cloud-agent-handover/README.md).

@@ -21,19 +21,20 @@ Deployment only:
 Evidence options (deployment or validation):
   --event-source <name> --event-id <positive-integer>
 Validation only:
-  --baseline           Inspect pool state and local HTTP via VM Run Command
+  --baseline           Inspect both VMs' pool state and HTTP via Run Command
+  --vm01-name <name>    Defaults to the VM02 name with trailing vm02 -> vm01
 Default deployment performs what-if only. No script injects or resolves faults.
 EOF
 }
 
 parse_options() {
   MODE="$1"; shift
-  SUBSCRIPTION_ID=""; RESOURCE_GROUP=""; VM_NAME=""; WORKSPACE_NAME=""
+  SUBSCRIPTION_ID=""; RESOURCE_GROUP=""; VM_NAME=""; WORKSPACE_NAME=""; VM01_NAME=""
   PREFIX="sredemo-vm02-iis"; APP_POOL="DefaultAppPool"
   APPLY=false; ENABLE_ALERT=false; BASELINE=false; EVENT_SOURCE=""; EVENT_ID=0
   while (($#)); do
     case "$1" in
-      --subscription-id|--resource-group|--vm-name|--workspace-name|--prefix|--app-pool|--event-source|--event-id)
+      --subscription-id|--resource-group|--vm-name|--workspace-name|--prefix|--app-pool|--event-source|--event-id|--vm01-name)
         [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || fail "Missing value for $1."
         case "$1" in
           --subscription-id) SUBSCRIPTION_ID="$2" ;;
@@ -44,6 +45,9 @@ parse_options() {
           --app-pool) APP_POOL="$2" ;;
           --event-source) EVENT_SOURCE="$2" ;;
           --event-id) EVENT_ID="$2" ;;
+          --vm01-name)
+            [[ "$MODE" == validate ]] || fail "--vm01-name is only valid for validation."
+            VM01_NAME="$2" ;;
         esac
         shift 2 ;;
       --apply|--enable-alert)
@@ -62,6 +66,14 @@ parse_options() {
   for value in "$RESOURCE_GROUP" "$VM_NAME" "$WORKSPACE_NAME"; do
     [[ "$value" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,89}$ ]] || fail "Invalid or missing resource name: '$value'."
   done
+  if [[ "$MODE" == validate ]]; then
+    if [[ -z "$VM01_NAME" ]]; then
+      [[ "$VM_NAME" == *vm02 ]] || fail "Cannot infer VM01 name; supply --vm01-name."
+      VM01_NAME="${VM_NAME%vm02}vm01"
+    fi
+    [[ "$VM01_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,89}$ ]] || fail "Invalid VM01 name."
+    [[ "${VM01_NAME,,}" != "${VM_NAME,,}" ]] || fail "VM01 and VM02 must be different targets."
+  fi
   [[ "$PREFIX" =~ ^[a-z][a-z0-9-]{0,39}$ ]] || fail "Prefix must be 1-40 lowercase letters, digits, or hyphens."
   [[ "$APP_POOL" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.\ -]{0,63}$ ]] || fail "Unsupported application pool name."
   if [[ -n "$EVENT_SOURCE" || "$EVENT_ID" != 0 || "$ENABLE_ALERT" == true ]]; then
@@ -178,16 +190,16 @@ check_events() {
 }
 
 check_baseline() {
-  local script result
+  local script result target_vm="${1:-$VM_NAME}" target_pool="${2:-$APP_POOL}"
   script="\$ErrorActionPreference = 'Stop'
 Import-Module WebAdministration
-if ((Get-WebAppPoolState -Name '$APP_POOL').Value -ne 'Started') { throw 'Target pool is not started.' }
+if ((Get-WebAppPoolState -Name '$target_pool').Value -ne 'Started') { throw 'Target pool is not started.' }
 \$response = Invoke-WebRequest -Uri 'http://localhost/' -UseBasicParsing -TimeoutSec 15
 if (\$response.StatusCode -ne 200) { throw 'Local IIS baseline is not HTTP 200.' }
 Write-Output 'SRE_DEMO_BASELINE_OK'"
-  result="$(azure vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
+  result="$(azure vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$target_vm" \
     --command-id RunPowerShellScript --scripts "$script")"
-  printf '\n## Guest baseline output\n\n```json\n%s\n```\n' "$result" >> "$RECORD"
+  printf '\n## Guest baseline output: %s\n\n```json\n%s\n```\n' "$target_vm" "$result" >> "$RECORD"
   if ! jq -e '
     (.value | type == "array") and
     any(.value[];
@@ -201,7 +213,7 @@ Write-Output 'SRE_DEMO_BASELINE_OK'"
         ((.message // "") | test("\\S") | not)
        else true end))
   ' <<< "$result" >/dev/null; then
-    printf 'Guest Run Command output:\n%s\n' "$result" >&2
+    printf 'Guest Run Command output (%s):\n%s\n' "$target_vm" "$result" >&2
     fail "Guest baseline inspection failed. Pool and HTTP state were not changed."
   fi
 }

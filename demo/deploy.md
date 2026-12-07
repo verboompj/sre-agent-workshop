@@ -59,11 +59,19 @@ Wait for ingestion, then check event collection and the healthy guest baseline:
 $ ./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" --baseline
 ```
 
-Expected: pool Started, HTTP 200, owned monitoring resources, CPU association
-present, and fresh VM02 events. Missing telemetry is a failure.
-Omit `--baseline` to skip guest Run Command.
+Expected: both VMs running with healthy agents and CPU associations, both
+IIS baselines healthy, VM01's five-minute CPU average below 85%, owned demo
+resources, and fresh VM02 events. Missing telemetry is a failure.
+Omit `--baseline` to skip both guest Run Commands.
+
+VM01 is inferred by replacing trailing `vm02` with `vm01`. For custom names,
+add `--vm01-name <actual-name>` to validation. VM01 checks `DefaultAppPool`;
+VM02 checks the pool selected with `--app-pool`.
 
 ```text
+[PASS] VM01 running, Monitor Agent healthy, CPU collection present
+[PASS] VM01 IIS pool Started, HTTP 200
+[PASS] VM01 fresh CPU telemetry below 85%
 [PASS] VM running, Monitor Agent healthy, CPU collection present
 [PASS] IIS pool Started, HTTP 200
 [PASS] Demo monitoring ownership and targets

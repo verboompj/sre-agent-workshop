@@ -32,6 +32,9 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       account: { id: subscription, name: 'Test subscription' },
       vm: { id: vmId, location: 'eastus2', osProfile: { computerName: 'srecpu02' },
         storageProfile: { osDisk: { osType: 'Windows' } } },
+      vm01: { id: `${rgId}/providers/Microsoft.Compute/virtualMachines/vm01`,
+        location: 'eastus2', osProfile: { computerName: 'srecpu01' },
+        storageProfile: { osDisk: { osType: 'Windows' } } },
       instance: { instanceView: { statuses: [{ code: 'PowerState/running' }] } },
       ama: { provisioningState: 'Succeeded' },
       workspace: { id: workspaceId, location: 'eastus2',
@@ -39,6 +42,7 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       associations: [{ name: 'cpu-perf', properties: { dataCollectionRuleId: 'cpu-dcr' } }],
       resources: [],
       logs: [{ TableName: 'PrimaryResult', Count: 1 }],
+      cpu: [{ Samples: 5, AvgCpu: 10 }],
       baseline: { value: [
         { code: 'ComponentStatus/StdOut/succeeded', level: 'Info', message: 'SRE_DEMO_BASELINE_OK\r\n' },
         { code: 'ComponentStatus/StdErr/succeeded', level: 'Info', message: '' },
@@ -61,9 +65,12 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       fixtures.baseline.value[0].message = '';
       fixtures.baseline.value[1].message = 'SRE_DEMO_BASELINE_OK';
     }
+    if (scenario === 'vm01-high-cpu') fixtures.cpu[0].AvgCpu = 85;
+    if (scenario === 'vm01-no-cpu') fixtures.cpu[0] = { Samples: 0, AvgCpu: null };
     const tags = { demo: 'sredemo-vm02-iis', targetVm: vmId,
       targetWorkspace: workspaceId, appPool: 'DefaultAppPool' };
-    if (['owned', 'owned-no-telemetry', 'wrong-association', 'enabled', 'collision'].includes(scenario)) {
+    if (['owned', 'owned-no-telemetry', 'wrong-association', 'enabled', 'collision',
+      'vm01-stopped', 'vm01-bad-iis', 'vm01-high-cpu', 'vm01-no-cpu'].includes(scenario)) {
       fixtures.resources = [{ id: dcrId }, { id: alertId }];
       fixtures.dcr = { id: dcrId, tags, properties: {
         destinations: { logAnalytics: [{ workspaceResourceId: workspaceId }] },
@@ -87,10 +94,19 @@ if [[ "$DEMO_TEST_SCENARIO" == azure-failure ]]; then
 fi
 case "$1 $2 \${3:-}" in
   'account show '*) key=account ;;
-  'vm show '*) key=vm ;;
-  'vm get-instance-view '*) key=instance ;;
+  'vm show '*)
+    if [[ "$*" == *"--name vm01 "* || "$*" == *"--name custom-first "* ]]; then key=vm01; else key=vm; fi ;;
+  'vm get-instance-view '*)
+    if [[ "$DEMO_TEST_SCENARIO" == vm01-stopped && "$*" == *"--name vm01 "* ]]; then
+      echo '{"instanceView":{"statuses":[{"code":"PowerState/deallocated"}]}}'; exit
+    fi
+    key=instance ;;
   'vm extension show') key=ama ;;
-  'vm run-command invoke') key=baseline ;;
+  'vm run-command invoke')
+    if [[ "$DEMO_TEST_SCENARIO" == vm01-bad-iis && "$*" == *"--name vm01 "* ]]; then
+      echo '{"value":[{"code":"ComponentStatus/StdErr/succeeded","message":"VM01 HTTP baseline failed."}]}'; exit
+    fi
+    key=baseline ;;
   'monitor log-analytics workspace') key=workspace ;;
   'rest --method get')
     if [[ "$DEMO_TEST_SCENARIO" == cpu-changed-after-deploy ]] &&
@@ -100,7 +116,8 @@ case "$1 $2 \${3:-}" in
       jq '{value:.associations}' "$DEMO_TEST_FIXTURES"
     fi
     exit ;;
-  'monitor log-analytics query') key=logs ;;
+  'monitor log-analytics query')
+    if [[ "$*" == *"Perf"* ]]; then key=cpu; else key=logs; fi ;;
   'resource list '*) key=resources ;;
   'resource show '*)
     if [[ "$*" == *scheduledQueryRules* ]]; then key=alert; else key=dcr; fi ;;
@@ -273,6 +290,39 @@ test('validator gives a readable health summary without claiming disabled alert 
   assert.match(result.stdout, /\[PASS\] Fresh VM02 events/);
   assert.match(result.stdout, /\[PENDING\].*alert remains disabled/);
   assert.doesNotMatch(result.stdout, /PrimaryResult|Incident ready|All good/);
+});
+
+test('baseline validation checks VM01 guest health and scoped CPU telemetry as well as VM02', () => {
+  const result = run('validate-vm02-iis.sh', ['--baseline'], 'owned');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.commands, /vm show.*--name vm01 /);
+  assert.match(result.commands, /vm run-command invoke.*--name vm01 /);
+  assert.match(result.commands, /vm run-command invoke.*--name vm02 /);
+  assert.match(result.commands, /Computer =~ 'srecpu01'/);
+  assert.match(result.commands, /_ResourceId =~ '.*virtualMachines\/vm01'/);
+  assert.match(result.stdout, /\[PASS\] VM01 IIS pool Started, HTTP 200/);
+  assert.match(result.stdout, /\[PASS\] VM01 fresh CPU telemetry below 85%/);
+});
+
+test('VM01 stopped, failed IIS, saturated CPU, or missing CPU samples cannot pass validation', () => {
+  for (const scenario of ['vm01-stopped', 'vm01-bad-iis', 'vm01-high-cpu', 'vm01-no-cpu']) {
+    const result = run('validate-vm02-iis.sh', ['--baseline'], scenario);
+    assert.notEqual(result.status, 0, scenario);
+    assert.doesNotMatch(result.stdout, /Validation checks passed/);
+    assert.doesNotMatch(result.commands, /deployment group create|vm start|Start-WebAppPool/);
+    if (scenario === 'vm01-high-cpu' || scenario === 'vm01-no-cpu') {
+      assert.match(result.stderr, /VM01 CPU baseline failed/);
+    }
+  }
+});
+
+test('custom VM01 override is honored and identical VM targets are rejected', () => {
+  const result = run('validate-vm02-iis.sh', ['--baseline', '--vm01-name', 'custom-first'], 'owned');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.commands, /vm run-command invoke.*--name custom-first /);
+  const same = run('validate-vm02-iis.sh', ['--vm01-name', 'vm02']);
+  assert.notEqual(same.status, 0);
+  assert.equal(same.commands, '');
 });
 
 test('Azure deployment failure is propagated', () => {
