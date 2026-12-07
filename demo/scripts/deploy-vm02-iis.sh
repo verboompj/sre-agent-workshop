@@ -4,19 +4,10 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 parse_options deploy "$@"
 discover
 check_ownership false
-if [[ "$ALERT_ENABLED" == true && "$ENABLE_ALERT" == false ]]; then
-  fail "Existing alert is enabled. Supply --enable-alert and its verified event source/ID; refusing to disable it."
-fi
 start_record
-if [[ "$ENABLE_ALERT" == true ]]; then
-  printf '\n## Fault evidence\n\n```json\n' >> "$RECORD"
-  check_events | tee -a "$RECORD"
-  printf '```\n' >> "$RECORD"
-fi
 parameters=(
   "vmName=$VM_NAME" "workspaceName=$WORKSPACE_NAME" "location=$LOCATION"
   "computerName=$COMPUTER_NAME" "prefix=$PREFIX" "appPoolName=$APP_POOL"
-  "alertEnabled=$ENABLE_ALERT" "eventSource=$EVENT_SOURCE" "eventId=$EVENT_ID"
 )
 template_file="$DEMO_DIR/infra/vm02-iis.bicep"
 if command -v cygpath >/dev/null 2>&1; then
@@ -47,4 +38,6 @@ jq -e --argjson before "$CPU_ASSOCIATIONS" \
   '[.[] | select(.name == "cpu-perf")] == $before' <<< "$updated" >/dev/null ||
   fail "CPU DCR association changed. Inspect the shared environment before continuing."
 printf '\nCPU DCR association preserved. No fault injected.\n' | tee -a "$RECORD"
+check_alert_configuration
+printf '[PASS] IIS alert enabled and VM02 query verified\n' | tee -a "$RECORD"
 printf 'Monitoring deployed. Run validate-vm02-iis.sh after event ingestion; deployment alone is not incident readiness.\n'

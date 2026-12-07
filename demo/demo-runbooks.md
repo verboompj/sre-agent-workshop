@@ -42,22 +42,23 @@ reboot VM02, or alter VM01.
 
 ### Investigation and resolution
 
-The SRE Agent identifies the stopped pool. Record its actual event source,
-ID, description, and timestamp. Leave the alert disabled if no attributable
-stopped/terminated event appears; do not substitute an unrelated System event.
+The enabled IIS alert uses the original IIS/System stopped/terminated-event
+query, scoped to VM02. The SRE Agent correlates that event with the stopped
+pool and HTTP 503. Record its source, ID, description, and timestamp.
+If the expected event or alert is absent, stop and investigate; do not claim
+the incident was detected or substitute an unrelated System event.
 
 An operator supplies a `CHG-`/`INC-` ticket and exact `APPROVE`. The demo gate
 starts only the approved pool and audits attempted and terminal outcomes.
 Verify pool Started, HTTP 200, alert resolution, and VM01 healthy.
 
-After recovery, enable the proven signature using [Deploy](./deploy.md).
-Test actual alert delivery during a later approved repeat. Historical failure
+Test actual alert delivery during the controlled incident. Historical failure
 events may keep the alert active until the five-minute window expires.
 
 The [existing IIS alert](../scenarios/iis-app-pool/infra/bicep/modules/alert.bicep)
 uses Windows events collected by a DCR: stopped/terminated descriptions from
 IIS sources or the System log. The demo keeps this event-based model, scoped
-to VM02 and its proven pool signature. No periodic guest monitor is installed.
+to VM02. No periodic guest monitor or synthetic event is installed.
 
 ## App Service HTTP 500 / Copilot Handover
 

@@ -71,15 +71,21 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
     if (scenario === 'vm01-invalid-cpu') fixtures.cpu[0].AvgCpu = 'invalid';
     const tags = { demo: 'sredemo-vm02-iis', targetVm: vmId,
       targetWorkspace: workspaceId, appPool: 'DefaultAppPool' };
+    fixtures.alert = { id: alertId, tags, properties: {
+      enabled: scenario !== 'disabled',
+      scopes: [workspaceId],
+      criteria: { allOf: [{ query: `Event
+| where Computer =~ 'srecpu02' and _ResourceId =~ '${vmId}'
+| where Source has "IIS" or EventLog == "System"
+| where RenderedDescription has "stopped" or RenderedDescription has "terminated"
+| summarize FailureCount=count()` }] },
+    } };
     if (['owned', 'owned-no-telemetry', 'wrong-association', 'enabled', 'collision',
       'vm01-stopped', 'vm01-bad-iis', 'vm01-high-cpu', 'vm01-no-cpu',
-      'vm01-numeric-cpu', 'vm01-invalid-cpu'].includes(scenario)) {
+      'vm01-numeric-cpu', 'vm01-invalid-cpu', 'disabled'].includes(scenario)) {
       fixtures.resources = [{ id: dcrId }, { id: alertId }];
       fixtures.dcr = { id: dcrId, tags, properties: {
         destinations: { logAnalytics: [{ workspaceResourceId: workspaceId }] },
-      } };
-      fixtures.alert = { id: alertId, tags, properties: {
-        enabled: scenario === 'enabled', scopes: [workspaceId],
       } };
       fixtures.associations.push({
         name: 'sredemo-vm02-iis-events',
@@ -123,7 +129,12 @@ case "$1 $2 \${3:-}" in
     if [[ "$*" == *"Perf"* ]]; then key=cpu; else key=logs; fi ;;
   'resource list '*) key=resources ;;
   'resource show '*)
-    if [[ "$*" == *scheduledQueryRules* ]]; then key=alert; else key=dcr; fi ;;
+    if [[ "$*" == *scheduledQueryRules* ]]; then
+      if [[ "$DEMO_TEST_SCENARIO" == deployment-disabled && "$*" == *scheduledQueryRules* ]]; then
+        jq '.alert.properties.enabled = false | .alert' "$DEMO_TEST_FIXTURES"; exit
+      fi
+      key=alert
+    else key=dcr; fi ;;
   'deployment group what-if') echo '{}'; exit ;;
   'deployment group create')
     if [[ "$DEMO_TEST_SCENARIO" == deployment-failure ]]; then exit 7; fi
@@ -203,7 +214,7 @@ test('default deployment is preview only', () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.commands, /deployment group what-if/);
   assert.doesNotMatch(result.commands, /deployment group create|run-command invoke/);
-  assert.match(result.commands, /alertEnabled=false/);
+  assert.doesNotMatch(result.commands, /alertEnabled=false|eventSource=|eventId=/);
 });
 
 test('deployment passes native local template paths without rewriting Azure resource IDs', () => {
@@ -242,28 +253,20 @@ test('collisions and changed association targets are rejected', () => {
   assert.equal(owned.status, 0, owned.stderr);
 });
 
-test('rerun cannot silently disable an existing enabled alert', () => {
+test('rerun of an enabled alert needs no event-ID gate', () => {
   const result = run('deploy-vm02-iis.sh', [], 'enabled');
-  assert.notEqual(result.status, 0);
-  assert.doesNotMatch(result.commands, /deployment group what-if|deployment group create/);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.commands, /deployment group what-if/);
+  assert.doesNotMatch(result.commands, /deployment group create/);
 });
 
-test('enabling requires exact event evidence and missing telemetry fails', () => {
-  const extra = ['--enable-alert', '--event-source', 'Microsoft-Windows-WAS',
-    '--event-id', '5002'];
-  const result = run('deploy-vm02-iis.sh', extra);
+test('deployment checks the enabled alert configuration after apply', () => {
+  const result = run('deploy-vm02-iis.sh', ['--apply'], '', 'DEPLOY\n');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.commands, /alertEnabled=true/);
-  assert.match(result.commands, /EventID == 5002/);
-  assert.match(result.commands, /Computer =~ 'srecpu02'/);
-  assert.match(result.commands, /_ResourceId =~/);
-  assert.match(result.commands, /RenderedDescription contains 'DefaultAppPool'/);
-  const missing = run('deploy-vm02-iis.sh', extra, 'no-telemetry');
-  assert.notEqual(missing.status, 0);
-  assert.doesNotMatch(missing.commands, /deployment group what-if/);
-  const unspecified = run('deploy-vm02-iis.sh', ['--enable-alert']);
-  assert.notEqual(unspecified.status, 0);
-  assert.equal(unspecified.commands, '');
+  assert.match(result.stdout, /IIS alert enabled and VM02 query verified/);
+  const disabled = run('deploy-vm02-iis.sh', ['--apply'], 'deployment-disabled', 'DEPLOY\n');
+  assert.notEqual(disabled.status, 0);
+  assert.match(disabled.stderr, /IIS alert configuration/);
 });
 
 test('validation requires owned resources and fresh Event ingestion', () => {
@@ -271,7 +274,7 @@ test('validation requires owned resources and fresh Event ingestion', () => {
   assert.notEqual(missingResources.status, 0);
   const validated = run('validate-vm02-iis.sh', [], 'owned');
   assert.equal(validated.status, 0, validated.stderr);
-  assert.match(validated.stdout, /alert remains disabled/);
+  assert.match(validated.stdout, /\[PASS\] IIS alert enabled/);
   const missing = run('validate-vm02-iis.sh', [], 'owned-no-telemetry');
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /No matching VM02 events/);
@@ -284,15 +287,22 @@ test('guest baseline failure is not reported as healthy', () => {
   assert.doesNotMatch(result.stdout, /\[PASS\].*IIS|Validation checks passed/);
 });
 
-test('validator gives a readable health summary without claiming disabled alert readiness', () => {
+test('validator gives a readable health summary and verifies enabled alert configuration', () => {
   const result = run('validate-vm02-iis.sh', ['--baseline'], 'owned');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /\[PASS\] VM running, Monitor Agent healthy, CPU collection present/);
   assert.match(result.stdout, /\[PASS\] IIS pool Started, HTTP 200/);
   assert.match(result.stdout, /\[PASS\] Demo monitoring ownership and targets/);
   assert.match(result.stdout, /\[PASS\] Fresh VM02 events/);
-  assert.match(result.stdout, /\[PENDING\].*alert remains disabled/);
+  assert.match(result.stdout, /\[PASS\] IIS alert enabled/);
   assert.doesNotMatch(result.stdout, /PrimaryResult|Incident ready|All good/);
+});
+
+test('validation rejects the old disabled alert and directs redeployment', () => {
+  const result = run('validate-vm02-iis.sh', [], 'disabled');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /IIS alert configuration/);
+  assert.doesNotMatch(result.stdout, /Validation checks passed/);
 });
 
 test('baseline validation checks VM01 guest health and scoped CPU telemetry as well as VM02', () => {
@@ -384,12 +394,17 @@ if (process.env.DEMO_ARM_TEMPLATE) {
     assert.match(alert.properties.criteria.allOf[0].query, /Computer =~/);
     assert.match(alert.properties.criteria.allOf[0].query, /_ResourceId =~/);
     assert.match(alert.properties.criteria.allOf[0].query, /parameters\('computerName'\)/);
-    assert.match(alert.properties.criteria.allOf[0].query, /parameters\('eventSource'\)/);
-    assert.match(alert.properties.criteria.allOf[0].query, /parameters\('eventId'\)/);
+    assert.match(alert.properties.criteria.allOf[0].query, /Source has/);
+    assert.match(alert.properties.criteria.allOf[0].query, /EventLog ==/);
+    assert.match(alert.properties.criteria.allOf[0].query, /stopped/);
+    assert.match(alert.properties.criteria.allOf[0].query, /terminated/);
+    assert.doesNotMatch(alert.properties.criteria.allOf[0].query, /EventID ==/);
     assert.doesNotMatch(alert.properties.criteria.allOf[0].query, /\$\{/);
     assert.equal(alert.properties.criteria.allOf[0].timeAggregation, 'Total');
     assert.equal(alert.properties.criteria.allOf[0].metricMeasureColumn, 'FailureCount');
-    assert.equal(template.parameters.alertEnabled.defaultValue, false);
+    assert.equal(alert.properties.enabled, true);
+    const dcr = template.resources.find(r => r.type.endsWith('/dataCollectionRules'));
+    assert.deepEqual(dcr.properties.dataSources.windowsEventLogs[0].xPathQueries, ['System!*']);
     const association = template.resources.find(r => r.type.endsWith('/dataCollectionRuleAssociations'));
     assert.match(association.scope, /parameters\('vmName'\)/);
   });

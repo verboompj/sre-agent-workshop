@@ -5,7 +5,7 @@
 ## Design
 
 Use existing VM02 and Log Analytics resources. Add a demo-owned event DCR,
-VM02 association, and disabled IIS alert. Keep all assets and evidence under
+VM02 association, and enabled IIS alert. Keep all assets and evidence under
 `demo/`; preserve existing scenarios, infrastructure, workflows, and `main`.
 
 ## Implemented
@@ -14,7 +14,7 @@ VM02 association, and disabled IIS alert. Keep all assets and evidence under
 - [x] Ownership/collision checks and preservation of CPU collection.
 - [x] Incremental what-if/apply with exact `DEPLOY` confirmation.
 - [x] Guest baseline inspection without pool/site changes.
-- [x] Fresh event validation and evidence-gated alert enablement.
+- [x] Fresh event validation and enabled original-scenario IIS event query.
 - [x] Markdown execution records and per-scenario runbooks.
 - [x] Nested/legacy instance-view response handling.
 

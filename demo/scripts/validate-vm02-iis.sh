@@ -42,13 +42,11 @@ else
 fi
 check_ownership true
 printf '[PASS] Demo monitoring ownership and targets\n' | tee -a "$RECORD"
+check_alert_configuration
+printf '[PASS] IIS alert enabled and VM02 query verified\n' | tee -a "$RECORD"
 printf '\n## Event evidence\n\n```json\n' >> "$RECORD"
 check_events >> "$RECORD"
 printf '```\n' >> "$RECORD"
 printf '[PASS] Fresh VM02 events\n' | tee -a "$RECORD"
-if [[ "$ALERT_ENABLED" == false ]]; then
-  printf '[PENDING] IIS alert remains disabled; fault detection not verified\n' | tee -a "$RECORD"
-else
-  printf '[PENDING] IIS alert enabled; verify signature and incident delivery separately\n' | tee -a "$RECORD"
-fi
+printf '[INFO] Confirm alert delivery during the controlled IIS incident\n' | tee -a "$RECORD"
 printf '========================================\n  Validation checks passed\n========================================\n'

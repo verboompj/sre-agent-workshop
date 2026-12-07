@@ -10,12 +10,6 @@ param computerName string
 param prefix string = 'sredemo-vm02-iis'
 
 param appPoolName string = 'DefaultAppPool'
-param alertEnabled bool = false
-param eventSource string = ''
-
-@minValue(0)
-@maxValue(65535)
-param eventId int = 0
 
 resource vm 'Microsoft.Compute/virtualMachines@2023-09-01' existing = {
   name: vmName
@@ -48,7 +42,6 @@ resource events 'Microsoft.Insights/dataCollectionRules@2023-03-11' = {
           ]
           xPathQueries: [
             'System!*'
-            'Application!*'
           ]
         }
       ]
@@ -89,9 +82,8 @@ resource alert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
   tags: tags
   properties: {
     displayName: 'Demo VM02 IIS pool failure'
-    description: 'Disabled until a matching VM02 pool-stop event is proven. No remediation actions.'
-    enabled: alertEnabled
-    skipQueryValidation: !alertEnabled
+    description: 'IIS/System stopped or terminated events on VM02. No remediation actions.'
+    enabled: true
     severity: 2
     evaluationFrequency: 'PT5M'
     windowSize: 'PT5M'
@@ -104,11 +96,10 @@ resource alert 'Microsoft.Insights/scheduledQueryRules@2023-12-01' = {
           query: format('''
             Event
             | where Computer =~ '{0}' and _ResourceId =~ '{1}'
-            | where Source =~ '{2}' and EventID == {3}
-            | where RenderedDescription contains '{4}'
+            | where Source has "IIS" or EventLog == "System"
             | where RenderedDescription has "stopped" or RenderedDescription has "terminated"
             | summarize FailureCount=count()
-          ''', computerName, vm.id, eventSource, eventId, appPoolName)
+          ''', computerName, vm.id)
           metricMeasureColumn: 'FailureCount'
           timeAggregation: 'Total'
           operator: 'GreaterThan'
@@ -129,4 +120,4 @@ output workspaceId string = workspace.id
 output eventDcrId string = events.id
 output associationId string = association.id
 output alertId string = alert.id
-output alertEnabled bool = alertEnabled
+output alertEnabled bool = alert.properties.enabled

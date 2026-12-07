@@ -17,9 +17,6 @@ Optional:
   --app-pool <name>     IIS pool (default: DefaultAppPool)
 Deployment only:
   --apply              Preview, then require exact DEPLOY confirmation
-  --enable-alert       Require matching recent fault evidence before enabling
-Evidence options (deployment or validation):
-  --event-source <name> --event-id <positive-integer>
 Validation only:
   --baseline           Inspect both VMs' pool state and HTTP via Run Command
   --vm01-name <name>    Defaults to the VM02 name with trailing vm02 -> vm01
@@ -31,10 +28,10 @@ parse_options() {
   MODE="$1"; shift
   SUBSCRIPTION_ID=""; RESOURCE_GROUP=""; VM_NAME=""; WORKSPACE_NAME=""; VM01_NAME=""
   PREFIX="sredemo-vm02-iis"; APP_POOL="DefaultAppPool"
-  APPLY=false; ENABLE_ALERT=false; BASELINE=false; EVENT_SOURCE=""; EVENT_ID=0
+  APPLY=false; BASELINE=false
   while (($#)); do
     case "$1" in
-      --subscription-id|--resource-group|--vm-name|--workspace-name|--prefix|--app-pool|--event-source|--event-id|--vm01-name)
+      --subscription-id|--resource-group|--vm-name|--workspace-name|--prefix|--app-pool|--vm01-name)
         [[ $# -ge 2 && -n "$2" && "$2" != --* ]] || fail "Missing value for $1."
         case "$1" in
           --subscription-id) SUBSCRIPTION_ID="$2" ;;
@@ -43,16 +40,14 @@ parse_options() {
           --workspace-name) WORKSPACE_NAME="$2" ;;
           --prefix) PREFIX="$2" ;;
           --app-pool) APP_POOL="$2" ;;
-          --event-source) EVENT_SOURCE="$2" ;;
-          --event-id) EVENT_ID="$2" ;;
           --vm01-name)
             [[ "$MODE" == validate ]] || fail "--vm01-name is only valid for validation."
             VM01_NAME="$2" ;;
         esac
         shift 2 ;;
-      --apply|--enable-alert)
+      --apply)
         [[ "$MODE" == deploy ]] || fail "$1 is only valid for deployment."
-        if [[ "$1" == --apply ]]; then APPLY=true; else ENABLE_ALERT=true; fi
+        APPLY=true
         shift ;;
       --baseline)
         [[ "$MODE" == validate ]] || fail "--baseline is only valid for validation."
@@ -76,12 +71,6 @@ parse_options() {
   fi
   [[ "$PREFIX" =~ ^[a-z][a-z0-9-]{0,39}$ ]] || fail "Prefix must be 1-40 lowercase letters, digits, or hyphens."
   [[ "$APP_POOL" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.\ -]{0,63}$ ]] || fail "Unsupported application pool name."
-  if [[ -n "$EVENT_SOURCE" || "$EVENT_ID" != 0 || "$ENABLE_ALERT" == true ]]; then
-    [[ "$MODE" != discover ]] || fail "Evidence options are not valid for discovery."
-    [[ "$EVENT_SOURCE" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.\ -]{0,127}$ ]] || fail "Provide a valid --event-source."
-    [[ "$EVENT_ID" =~ ^[1-9][0-9]{0,4}$ && "$EVENT_ID" -le 65535 ]] || fail "Provide --event-id between 1 and 65535."
-    [[ "$MODE" != deploy || "$ENABLE_ALERT" == true ]] || fail "Use --enable-alert with event evidence options."
-  fi
   for tool in az jq; do command -v "$tool" >/dev/null || fail "Required tool not found: $tool."; done
 }
 
@@ -173,11 +162,21 @@ check_ownership() {
 
 event_filter() {
   printf "Event\n| where Computer =~ '%s' and _ResourceId =~ '%s'\n" "$COMPUTER_NAME" "$VM_ID"
-  if [[ -n "$EVENT_SOURCE" ]]; then
-    printf "| where Source =~ '%s' and EventID == %s\n" "$EVENT_SOURCE" "$EVENT_ID"
-    printf "| where RenderedDescription contains '%s'\n" "$APP_POOL"
-    printf '| where RenderedDescription has "stopped" or RenderedDescription has "terminated"\n'
-  fi
+}
+
+check_alert_configuration() {
+  local alert
+  alert="$(azure resource show --ids "$ALERT_ID")"
+  printf '\n## IIS alert configuration\n\n```json\n%s\n```\n' "$alert" >> "$RECORD"
+  jq -e --arg workspace "$WORKSPACE_ID" \
+    --arg computer "Computer =~ '$COMPUTER_NAME'" --arg vm "_ResourceId =~ '$VM_ID'" \
+    --arg source 'Source has "IIS" or EventLog == "System"' \
+    --arg transition 'RenderedDescription has "stopped" or RenderedDescription has "terminated"' \
+    '.properties.enabled == true and .properties.scopes == [$workspace] and
+     any(.properties.criteria.allOf[];
+       (.query | contains($computer) and contains($vm) and contains($source) and contains($transition)))' \
+    <<< "$alert" >/dev/null ||
+    fail "IIS alert configuration is disabled or outdated. Redeploy the demo add-on with --apply."
 }
 
 check_events() {

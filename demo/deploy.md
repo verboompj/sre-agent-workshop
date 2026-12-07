@@ -47,8 +47,9 @@ Git Bash local template paths are converted for Windows CLI; Azure resource
 IDs are not converted.
 
 Apply inspects the selected pool and local HTTP without changing guest state.
-Verify separately that the served site uses that pool. System and Application
-events from VM02 add ingestion costs. The IIS alert starts disabled.
+Verify separately that the served site uses that pool. System events from
+VM02 add ingestion costs. The IIS alert is enabled during deployment, using
+the original scenario's IIS/System stopped/terminated query scoped to VM02.
 Guest failures print the Run Command output and save it in the execution record.
 
 ## 3. Validate
@@ -76,30 +77,20 @@ VM02 checks the pool selected with `--app-pool`.
 [PASS] IIS pool Started, HTTP 200
 [PASS] Demo monitoring ownership and targets
 [PASS] Fresh VM02 events
-[PENDING] IIS alert remains disabled; fault detection not verified
+[PASS] IIS alert enabled and VM02 query verified
+[INFO] Confirm alert delivery during the controlled IIS incident
 ```
 
-## 4. Enable the proven alert
+## 4. Configure incident response
 
-After a separately approved fault and recovery, use the actual observed event
-source and ID. Follow the [IIS runbook](./demo-runbooks.md#vm02-iis-app-pool-failure);
-demo-local injection and recovery tools are not implemented yet.
+Follow the original [IIS incident-response guide](../scenarios/iis-app-pool/docs/02-configure-incident-response.md)
+using the demo resource group and alert `sredemo-vm02-iis-alert`. Connect
+Azure Monitor to the SRE Agent and use a **Review** response plan.
 
-```console
-$ EVENT_SOURCE='replace-with-observed-source'
-$ EVENT_ID='replace-with-observed-id'
-$ ./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" \
-  --enable-alert --event-source "$EVENT_SOURCE" --event-id "$EVENT_ID" --apply
-```
-
-Enabling requires a matching event within 30 minutes: VM resource ID, computer,
-source, event ID, pool name, and stopped/terminated description. Restore the
-healthy baseline before apply. The alert evaluates a five-minute window.
-
-If a pool stop produces no suitable event, leave the alert disabled and design
-an availability/pool-state signal. Rerunning an enabled alert requires its
-evidence options; it is never silently disabled. Confirm alert delivery and
-SRE Agent routing separately.
+No event-ID or separate enablement step is required. Rerun `--apply` to
+upgrade an earlier disabled demo alert. Deployment verifies its enabled
+state and VM02 query; actual firing must be observed during the controlled
+incident in [Demo Runbooks](./demo-runbooks.md#vm02-iis-app-pool-failure).
 
 ## Records and cleanup
 

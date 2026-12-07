@@ -54,7 +54,8 @@ $ ./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" --apply
 $ ./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" --baseline
 ```
 
-Deployment adds an event DCR, VM02 association, and disabled IIS alert.
+Deployment adds an event DCR, VM02 association, and enabled IIS alert,
+using the original scenario's IIS/System stopped/terminated-event query.
 It preserves the original CPU collection and requires exact `DEPLOY` to
 apply. No deployment script injects a fault or configures SRE Agent routing.
 
