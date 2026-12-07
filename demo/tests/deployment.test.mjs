@@ -42,7 +42,7 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       associations: [{ name: 'cpu-perf', properties: { dataCollectionRuleId: 'cpu-dcr' } }],
       resources: [],
       logs: [{ TableName: 'PrimaryResult', Count: 1 }],
-      cpu: [{ Samples: 5, AvgCpu: 10 }],
+      cpu: [{ Samples: '5', AvgCpu: '10.5' }],
       baseline: { value: [
         { code: 'ComponentStatus/StdOut/succeeded', level: 'Info', message: 'SRE_DEMO_BASELINE_OK\r\n' },
         { code: 'ComponentStatus/StdErr/succeeded', level: 'Info', message: '' },
@@ -65,12 +65,15 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       fixtures.baseline.value[0].message = '';
       fixtures.baseline.value[1].message = 'SRE_DEMO_BASELINE_OK';
     }
-    if (scenario === 'vm01-high-cpu') fixtures.cpu[0].AvgCpu = 85;
-    if (scenario === 'vm01-no-cpu') fixtures.cpu[0] = { Samples: 0, AvgCpu: null };
+    if (scenario === 'vm01-high-cpu') fixtures.cpu[0].AvgCpu = '85';
+    if (scenario === 'vm01-no-cpu') fixtures.cpu[0] = { Samples: '0', AvgCpu: 'None' };
+    if (scenario === 'vm01-numeric-cpu') fixtures.cpu[0] = { Samples: 5, AvgCpu: 10 };
+    if (scenario === 'vm01-invalid-cpu') fixtures.cpu[0].AvgCpu = 'invalid';
     const tags = { demo: 'sredemo-vm02-iis', targetVm: vmId,
       targetWorkspace: workspaceId, appPool: 'DefaultAppPool' };
     if (['owned', 'owned-no-telemetry', 'wrong-association', 'enabled', 'collision',
-      'vm01-stopped', 'vm01-bad-iis', 'vm01-high-cpu', 'vm01-no-cpu'].includes(scenario)) {
+      'vm01-stopped', 'vm01-bad-iis', 'vm01-high-cpu', 'vm01-no-cpu',
+      'vm01-numeric-cpu', 'vm01-invalid-cpu'].includes(scenario)) {
       fixtures.resources = [{ id: dcrId }, { id: alertId }];
       fixtures.dcr = { id: dcrId, tags, properties: {
         destinations: { logAnalytics: [{ workspaceResourceId: workspaceId }] },
@@ -313,6 +316,22 @@ test('VM01 stopped, failed IIS, saturated CPU, or missing CPU samples cannot pas
     if (scenario === 'vm01-high-cpu' || scenario === 'vm01-no-cpu') {
       assert.match(result.stderr, /VM01 CPU baseline failed/);
     }
+  }
+});
+
+test('CPU validation accepts numeric JSON and reports missing, high, and malformed values distinctly', () => {
+  const numeric = run('validate-vm02-iis.sh', [], 'vm01-numeric-cpu');
+  assert.equal(numeric.status, 0, numeric.stderr);
+  assert.match(numeric.stdout, /average 10%.*5 samples/);
+  for (const [scenario, diagnostic] of [
+    ['vm01-no-cpu', /no CPU samples in the last five minutes/],
+    ['vm01-high-cpu', /average 85% is not below 85%/],
+    ['vm01-invalid-cpu', /invalid CPU average/],
+  ]) {
+    const result = run('validate-vm02-iis.sh', [], scenario);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, diagnostic);
+    assert.doesNotMatch(result.stdout, /Validation checks passed/);
   }
 });
 

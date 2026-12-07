@@ -71,7 +71,7 @@ VM02 checks the pool selected with `--app-pool`.
 ```text
 [PASS] VM01 running, Monitor Agent healthy, CPU collection present
 [PASS] VM01 IIS pool Started, HTTP 200
-[PASS] VM01 fresh CPU telemetry below 85%
+[PASS] VM01 fresh CPU telemetry below 85% (average 10.5%, 5 samples)
 [PASS] VM running, Monitor Agent healthy, CPU collection present
 [PASS] IIS pool Started, HTTP 200
 [PASS] Demo monitoring ownership and targets

@@ -21,10 +21,17 @@ cpu_query="Perf
 | summarize Samples=count(), AvgCpu=avg(CounterValue)"
 cpu_result="$(azure monitor log-analytics query --workspace "$WORKSPACE_GUID" --analytics-query "$cpu_query")"
 printf '\n## VM01 CPU telemetry\n\n```json\n%s\n```\n' "$cpu_result" >> "$RECORD"
-jq -e 'type == "array" and length > 0 and (.[0].Samples | tonumber) > 0 and
-  (.[0].AvgCpu | type == "number") and .[0].AvgCpu < 85' <<< "$cpu_result" >/dev/null ||
-  fail "VM01 CPU baseline failed: require fresh samples with five-minute average below 85%."
-printf '[PASS] VM01 fresh CPU telemetry below 85%%\n' | tee -a "$RECORD"
+cpu_samples="$(jq -er 'select(type == "array" and length == 1) | .[0].Samples |
+  tonumber | select(. >= 0 and floor == .)' <<< "$cpu_result")" ||
+  fail "VM01 CPU baseline failed: invalid sample count. Query result: $cpu_result"
+[[ "$cpu_samples" -gt 0 ]] ||
+  fail "VM01 CPU baseline failed: no CPU samples in the last five minutes. Check AMA, CPU DCR, and ingestion."
+cpu_average="$(jq -er '.[0].AvgCpu | tonumber | select(. >= 0 and . <= 100)' <<< "$cpu_result")" ||
+  fail "VM01 CPU baseline failed: invalid CPU average. Query result: $cpu_result"
+jq -en --argjson average "$cpu_average" '$average < 85' >/dev/null ||
+  fail "VM01 CPU baseline failed: five-minute average ${cpu_average}% is not below 85% ($cpu_samples samples)."
+printf '[PASS] VM01 fresh CPU telemetry below 85%% (average %s%%, %s samples)\n' \
+  "$cpu_average" "$cpu_samples" | tee -a "$RECORD"
 printf '%s\n' '--- VM02 ---' | tee -a "$RECORD"
 printf '[PASS] VM running, Monitor Agent healthy, CPU collection present\n' | tee -a "$RECORD"
 if [[ "$BASELINE" == true ]]; then
