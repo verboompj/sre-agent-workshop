@@ -69,21 +69,3 @@ App Service uses approved issue creation, learner assignment to
 Run one incident at a time. Do not run existing scenario setup, approval,
 or resource-group cleanup unchanged: they can target other resources or
 write outside `demo/`. Preserve shared VMs, network, workspace, and CPU DCR.
-
-## Execution record
-
-Scripts write Markdown evidence under `demo/output/`. Record real injections
-and recoveries in [Demo Runbooks](./demo-runbooks.md#per-scenario-execution-records).
-Do not include secrets.
-
-| Date | Activity | Result |
-| --- | --- | --- |
-| 2026-12-07 | Demo tooling | VM02 discovery, deployment, and validation implemented; no changes to existing scenarios |
-| 2026-12-07 | Branch publication | Demo work pushed to `demo/vm02-iis-addon`; no merge to main |
-| 2026-12-07 | User execution | Discovery status-shape error corrected; deployment attempt exposed Git Bash template-path conversion error |
-| 2026-12-07 | Path correction | Local template path converted for Windows CLI; Azure resource IDs preserved |
-| 2026-12-07 | Validation | All 17 tests passed, including compiled ARM and native-path checks; shell syntax and documentation links passed |
-| 2026-12-07 | Baseline correction | Accept Run Command stdout status, require the success marker with no guest errors, and record guest diagnostics |
-
-Local checks do not prove live readiness. No successful live deployment or
-incident recovery has been recorded.

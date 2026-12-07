@@ -3,9 +3,11 @@
 > Demo: CPU Runaway · IIS App Pool Failure · App Service Handover
 
 Run one incident at a time and verify recovery before the next.
-[Deployment](./deploy.md) covers VM02 monitoring; demo-local injection,
-approval-gated recovery, and cleanup tools are not implemented yet.
-The steps below describe the intended flow, not executable lifecycle commands.
+[Deployment](./deploy.md) covers VM02 monitoring. Run the commands below from
+the repository root, with `SUBSCRIPTION_ID` set as in that guide. Replace the
+resource names if your deployment differs. These existing injectors target
+the demo resources explicitly; demo-local approval-gated recovery and cleanup
+tools are not implemented yet.
 
 ## VM01 CPU Runaway
 
@@ -15,8 +17,18 @@ Default target: `srelabcpurunaway-vm01`.
 ### Fault injection
 
 Verify IIS HTTP 200 and fresh CPU samples below 85%. Start one marked CPU
-worker per logical processor, at least two, using a demo-local injector.
+worker per logical processor, at least two, using the existing CPU injector.
 Record the script path, marker, PIDs, target, and time.
+
+> [!WARNING]
+> **Inject CPU pressure on VM01 only**
+>
+> ```bash
+> AZURE_SUBSCRIPTION_ID="${SUBSCRIPTION_ID:?Set SUBSCRIPTION_ID first}" \
+>   ./scenarios/cpu-runaway/scripts/inject.sh \
+>   --resource-group rg-srelabcpurunaway \
+>   --vm-name srelabcpurunaway-vm01
+> ```
 
 ### Investigation and resolution
 
@@ -36,9 +48,20 @@ Default target: `srelabcpurunaway-vm02`, pool `DefaultAppPool`.
 ### Fault injection
 
 Verify the served site uses the selected pool, pool Started, and HTTP 200.
-Confirm event ingestion, then stop only that pool using a demo-local injector.
+Confirm event ingestion, then stop only that pool using the existing IIS injector.
 Record the previous state, target, time, and HTTP 503. Do not stop W3SVC,
 reboot VM02, or alter VM01.
+
+> [!WARNING]
+> **Stop DefaultAppPool on VM02 only**
+>
+> ```bash
+> AZURE_SUBSCRIPTION_ID="${SUBSCRIPTION_ID:?Set SUBSCRIPTION_ID first}" \
+>   ./scenarios/iis-app-pool/scripts/inject.sh \
+>   --resource-group rg-srelabcpurunaway \
+>   --vm-name srelabcpurunaway-vm02 \
+>   --app-pool-name DefaultAppPool
+> ```
 
 ### Investigation and resolution
 
@@ -70,6 +93,23 @@ Demo deployment and the separate GitHub destination are pending.
 Deploy the known unfinished app to demo-owned resources. Verify healthy
 endpoints and monitoring, then trigger the unfinished-feature button's six
 requests. Record the app version, time, and HTTP 500s from `/api/feature`.
+
+> [!WARNING]
+> **Trigger six unfinished-feature requests**
+>
+> Only after deploying the demo app, set `APP_RESOURCE_GROUP` and `APP_NAME`
+> to its actual resource group and App Service name. This is the CLI
+> alternative to clicking the button once; do not run both.
+>
+> ```bash
+> AZURE_SUBSCRIPTION_ID="${SUBSCRIPTION_ID:?Set SUBSCRIPTION_ID first}" \
+>   ./scenarios/cloud-agent-handover/scripts/inject.sh \
+>   --resource-group "${APP_RESOURCE_GROUP:?Set the demo app resource group}" \
+>   --app-name "${APP_NAME:?Set the demo App Service name}" \
+>   --attempts 6
+> ```
+>
+> Expect HTTP 500 on all six attempts. Any other result requires investigation.
 
 ### Investigation and resolution
 
