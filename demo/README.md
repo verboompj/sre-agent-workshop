@@ -9,6 +9,17 @@ failure. App Service is the planned PaaS addition.
 All new assets stay under `demo/` on branch `demo/vm02-iis-addon`.
 Existing scenarios, workflows, and `main` remain unchanged.
 
+## Prerequisites
+
+The [CPU Runaway environment](../scenarios/cpu-runaway/docs/01-deploy-infrastructure.md)
+must already be deployed, with both Windows/IIS VMs, Bastion, networking,
+Log Analytics, Azure Monitor Agent, and CPU collection.
+
+If it is not deployed, follow that deployment guide and verify the healthy
+baseline first. Deployment does not inject the CPU fault. The demo scripts
+extend the existing environment; they do not create the base and fail if
+required resources are missing.
+
 ## Cost profile
 
 Reuse the existing two VMs, Bastion, and workspace. The IIS addition creates
