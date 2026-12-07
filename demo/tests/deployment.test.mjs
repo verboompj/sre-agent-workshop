@@ -176,6 +176,22 @@ test('default deployment is preview only', () => {
   assert.match(result.commands, /alertEnabled=false/);
 });
 
+test('deployment passes native local template paths without rewriting Azure resource IDs', () => {
+  const result = run('deploy-vm02-iis.sh', ['--apply'], '', 'DEPLOY\n');
+  assert.equal(result.status, 0, result.stderr);
+  const paths = [...result.commands.matchAll(/--template-file (.*?) --mode/g)].map(match => match[1]);
+  assert.equal(paths.length, 2);
+  for (const path of paths) {
+    if (process.platform === 'win32') {
+      assert.match(path, /^[A-Za-z]:\\/);
+      assert.doesNotMatch(path, /^\/[a-z]\//);
+    } else {
+      assert.match(path, /^\//);
+    }
+  }
+  assert.match(result.commands, new RegExp(`--url ${vmId}/providers/Microsoft.Insights/`));
+});
+
 test('apply requires exact confirmation and uses incremental deployment', () => {
   const rejected = run('deploy-vm02-iis.sh', ['--apply'], '', 'no\n');
   assert.notEqual(rejected.status, 0);

@@ -1,195 +1,94 @@
-# Demo Runbooks
+# Module 90: Demo Runbooks
 
-Per-scenario fault injection and resolution guidance for the shared demo.
-Deployment and resource ownership are documented in [README.md](README.md).
+> Demo: CPU Runaway · IIS App Pool Failure · App Service Handover
 
-**Current status:** VM02 monitoring deployment tooling exists. Demo-local
-fault injection and approval-gated recovery tools have not been implemented.
-No fault has been injected or resolved as part of this work. The procedures
-below are operator runbook designs, not a claim of live readiness.
+Run one incident at a time and verify recovery before the next.
+[Deployment](./deploy.md) covers VM02 monitoring; demo-local injection,
+approval-gated recovery, and cleanup tools are not implemented yet.
+The steps below describe the intended flow, not executable lifecycle commands.
 
-Do not invoke existing scenario wrappers unchanged: some write output outside
-`demo/`, use other resource defaults, or delete an entire resource group.
-Do not bypass the approval gate with a direct recovery command.
+## VM01 CPU Runaway
 
-## Common operating rules
-
-- Verify subscription, actual resource IDs, and target ownership.
-- Run one incident at a time. Verify recovery before starting another.
-- Store all new logs, audit records, and supporting evidence under `demo/`.
-- Missing telemetry is a failed prerequisite, not a healthy result.
-- SRE Agent investigates and proposes; it does not directly remediate.
-- VM recovery requires an authorized operator, `CHG-<number>` or
-  `INC-<number>`, exact `APPROVE`, and an audited outcome.
-- Deployment confirmation `DEPLOY` is not incident recovery approval.
-- Preserve shared VM, network, Bastion, workspace, and CPU DCR resources.
-
-## Scenario 1: VM01 CPU Runaway
-
-**Target:** existing VM01, expected default `srelabcpurunaway-vm01`.
-
-**Reference:** [CPU Runaway](../scenarios/cpu-runaway/README.md).
-
-**Readiness:** original workshop exists; isolated demo lifecycle tools are
-still required before using this page as an executable demo.
-
-### Preconditions
-
-1. Confirm actual VM01 resource and Windows computer names.
-2. Confirm IIS returns HTTP 200 through the private operator access path.
-3. Confirm fresh CPU Perf samples, settled below 85%.
-4. Ensure no previous lab CPU workers remain.
+Reference: [CPU Runaway](../scenarios/cpu-runaway/README.md).
+Default target: `srelabcpurunaway-vm01`.
 
 ### Fault injection
 
-Use a demo-local injector implementing the original scenario's bounded
-attribution model: one controlled PowerShell worker per logical processor,
-at least two, with a scenario-specific script path and marker.
+Verify IIS HTTP 200 and fresh CPU samples below 85%. Start one marked CPU
+worker per logical processor, at least two, using a demo-local injector.
+Record the script path, marker, PIDs, target, and time.
 
-Record the worker marker, script path, process IDs, target, and injection time.
-The injector must never kill arbitrary PowerShell processes.
+### Investigation and resolution
 
-### Observe and investigate
+Confirm sustained CPU above 85% and the alert. The SRE Agent attributes the
+workers and proposes stopping them. An operator supplies a `CHG-`/`INC-`
+ticket and exact `APPROVE`; the demo gate stops only attributed workers and
+audits the result.
 
-- Verify sustained CPU above 85% and the CPU alert.
-- Correlate alert timestamps with Perf samples from VM01.
-- Identify the attributed worker processes and their effect on IIS.
-- Record the agent's root-cause evidence and proposed action.
+Verify workers stopped, CPU below 85%, IIS HTTP 200, and alert resolution.
+Do not kill arbitrary PowerShell processes or delete shared resources.
 
-### Resolution
+## VM02 IIS App Pool Failure
 
-1. Authorized operator reviews the attributed workers.
-2. Supply a valid change/incident ticket and exact `APPROVE`.
-3. Demo-local approval tool stops only positively attributed CPU workers.
-4. Write attempted and terminal outcomes under `demo/`.
-5. Confirm HTTP 200, fresh CPU samples below 85%, and alert resolution.
-
-### Reset and acceptance
-
-No attributed worker remains; VM01 and VM02 both serve healthy responses.
-Do not delete the VMs, workspace, or CPU DCR to reset the incident.
-
-## Scenario 2: VM02 IIS App Pool Failure
-
-**Target:** existing VM02, expected default `srelabcpurunaway-vm02`.
-
-**Pool:** `DefaultAppPool`, unless a different pool is explicitly verified.
-
-**Reference:** [IIS App Pool Failure](../scenarios/iis-app-pool/README.md).
-
-**Readiness:** [monitoring deployment](README.md#bash-vm02-deployment) is
-implemented; fault injection and approval-gated recovery are not yet
-implemented under `demo/`.
-
-### Preconditions
-
-1. Confirm VM02's pool is Started and the served site uses that pool.
-2. Confirm HTTP 200; inspect both VMs' healthy baselines.
-3. Deploy the demo event DCR and VM02 association.
-4. Verify fresh VM02 events in Log Analytics.
-5. Leave the new alert disabled until a controlled, attributed pool-stop
-   signature has been observed. A normal administrative pool stop might not
-   emit a suitable stopped/terminated event.
+Reference: [IIS App Pool Failure](../scenarios/iis-app-pool/README.md).
+Default target: `srelabcpurunaway-vm02`, pool `DefaultAppPool`.
 
 ### Fault injection
 
-The demo-local injector must stop only the explicitly selected pool on VM02.
-Do not stop W3SVC, reboot the VM, or alter VM01.
+Verify the served site uses the selected pool, pool Started, and HTTP 200.
+Confirm event ingestion, then stop only that pool using a demo-local injector.
+Record the previous state, target, time, and HTTP 503. Do not stop W3SVC,
+reboot VM02, or alter VM01.
 
-Record target, pool, previous state, injection time, and the observed HTTP
-result. The expected workload result is HTTP 503.
+### Investigation and resolution
 
-### Observe and investigate
+The SRE Agent identifies the stopped pool. Record its actual event source,
+ID, description, and timestamp. Leave the alert disabled if no attributable
+stopped/terminated event appears; do not substitute an unrelated System event.
 
-- Verify HTTP 503 from the site using the stopped pool.
-- Inspect System and Application events for the target computer/resource.
-- Record the event's actual `Source`, `EventID`, `RenderedDescription`, and
-  timestamp. Confirm it refers to this pool and the injected transition.
-- Do not invent an event ID or use an unrelated service-stop event.
-- After restoring the healthy baseline, use that verified signature with the
-  deployment script's `--enable-alert` option within the evidence window.
-- For a later approved repeat, verify an actual alert and SRE Agent incident.
+An operator supplies a `CHG-`/`INC-` ticket and exact `APPROVE`. The demo gate
+starts only the approved pool and audits attempted and terminal outcomes.
+Verify pool Started, HTTP 200, alert resolution, and VM01 healthy.
 
-If no suitable event is emitted, leave the alert disabled. Add a reliable
-availability or pool-state signal in a separately reviewed change; do not
-claim that event collection alone detects the incident.
+After recovery, enable the proven signature using [Deploy](./deploy.md).
+Test actual alert delivery during a later approved repeat. Historical failure
+events may keep the alert active until the five-minute window expires.
 
-### Resolution
+## App Service HTTP 500 / Copilot Handover
 
-1. Agent proposes restart of the specifically identified pool.
-2. Authorized operator supplies a valid ticket and exact `APPROVE`.
-3. Demo-local approval tool starts only that pool.
-4. Write attempted and terminal outcomes under `demo/`.
-5. Verify pool Started and HTTP 200.
-6. Verify alert resolution after its evaluation window and VM01 remains healthy.
-
-### Reset and acceptance
-
-The pool is Started, the site returns HTTP 200, and both VMs remain intact.
-An enabled event alert can remain active until its historical failure event
-ages out of the five-minute query window; restarting the pool is not by
-itself proof of alert resolution.
-
-## Scenario 3: App Service HTTP 500 / Copilot Handover
-
-**Target:** separately named, demo-owned App Service application.
-
-**Reference:** [Cloud Agent Handover](../scenarios/cloud-agent-handover/README.md).
-
-**Readiness:** design only. Demo deployment, application publishing, fault
-tools, and the separate GitHub handover destination are not yet implemented
-or authorized.
-
-### Preconditions
-
-1. Verify demo resource ownership and healthy app endpoints.
-2. Deploy the known unfinished version of `POST /api/feature`.
-3. Verify Application Insights and the route-specific alert.
-4. Agree a separate demo repository before creating any issue or PR.
-5. Do not modify this workshop's workflows, variables, or `main` branch.
+Reference: [Cloud Agent Handover](../scenarios/cloud-agent-handover/README.md).
+Demo deployment and the separate GitHub destination are pending.
 
 ### Fault injection
 
-Select the demo application's unfinished-feature button, or use a future
-demo-local injector to send the same six-request burst to `/api/feature`.
-Record the app URL, deployed version, request timestamps, and HTTP 500s.
+Deploy the known unfinished app to demo-owned resources. Verify healthy
+endpoints and monitoring, then trigger the unfinished-feature button's six
+requests. Record the app version, time, and HTTP 500s from `/api/feature`.
 
-### Observe and investigate
+### Investigation and resolution
 
-Confirm the route-specific failures and `NotImplementedException`.
-The rest of the app should remain healthy. The SRE Agent identifies the code
-defect and proposes the handover rather than restarting infrastructure.
+The SRE Agent identifies `NotImplementedException`, asks for approval, and
+creates one unassigned issue. The learner assigns `copilot-swe-agent`.
+A human reviews and merges the fix in an agreed demo repository; the operator
+deploys reviewed code. Do not change this workshop's `main` or GitHub settings.
 
-### Resolution
-
-1. SRE Agent requests approval before creating one unassigned issue.
-2. Learner reviews the issue and assigns `copilot-swe-agent`.
-3. Copilot implements the endpoint and tests in the agreed demo repository.
-4. Human reviews and approves the PR; never merge demo changes into this
-   workshop's `main`.
-5. Operator deploys the reviewed demo code.
-6. Verify HTTP 200 and this exact JSON contract:
+Verify HTTP 200 and the exact response:
 
 ```json
 {"status":"completed","message":"The unfinished feature is now implemented."}
 ```
 
-7. Confirm route-specific failures stop and the alert resolves.
-
-### Reset and acceptance
-
-For a repeat demonstration, intentionally redeploy the known unfinished demo
-version after approval. Restarting the app does not undo a code fix.
-Do not reset the workshop branch or overwrite unrelated deployments.
+Confirm alert resolution. Reset by deliberately redeploying the unfinished
+demo version after approval, not by resetting the workshop branch.
 
 ## Per-scenario execution records
 
-Append a record for each real injection and resolution. None have occurred yet.
+Store evidence and audits under `demo/output/`; link them below.
+Record targets, before/after health, script/app version, agent findings,
+approval, action result, and reset. Never include secrets.
 
-| UTC time | Scenario and target | Phase | Ticket / approval | Measured result | Evidence path |
-| --- | --- | --- | --- | --- | --- |
+| UTC time | Scenario / target | Injection result | Approval / resolution | Evidence |
+| --- | --- | --- | --- | --- |
 
-Each record must capture the deployed version or script version, before/after
-health, exact fault target, agent findings, approval, action outcome, and reset
-verification. Store supporting Markdown records under `demo/output/` and link
-them here. Never include secrets or imply recovery from an unexecuted command.
+Do not use existing approval wrappers unchanged if they write outside `demo/`.
+Cleanup must preserve shared VMs, Bastion, network, workspace, and CPU DCR.

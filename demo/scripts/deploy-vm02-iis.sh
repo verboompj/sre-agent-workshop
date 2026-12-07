@@ -18,9 +18,13 @@ parameters=(
   "computerName=$COMPUTER_NAME" "prefix=$PREFIX" "appPoolName=$APP_POOL"
   "alertEnabled=$ENABLE_ALERT" "eventSource=$EVENT_SOURCE" "eventId=$EVENT_ID"
 )
+template_file="$DEMO_DIR/infra/vm02-iis.bicep"
+if command -v cygpath >/dev/null 2>&1; then
+  template_file="$(cygpath -w "$template_file")"
+fi
 printf '\n## What-if\n\n```json\n' >> "$RECORD"
 azure deployment group what-if --resource-group "$RESOURCE_GROUP" --name "$PREFIX" \
-  --template-file "$DEMO_DIR/infra/vm02-iis.bicep" --mode Incremental --no-pretty-print \
+  --template-file "$template_file" --mode Incremental --no-pretty-print \
   --parameters "${parameters[@]}" | tee -a "$RECORD"
 printf '```\n' >> "$RECORD"
 if [[ "$APPLY" == false ]]; then
@@ -35,7 +39,7 @@ check_baseline
 printf '\nGuest baseline: pool Started and local HTTP 200. No guest state changed.\n' >> "$RECORD"
 printf '\n## Deployment\n\n```json\n' >> "$RECORD"
 azure deployment group create --resource-group "$RESOURCE_GROUP" --name "$PREFIX" \
-  --template-file "$DEMO_DIR/infra/vm02-iis.bicep" --mode Incremental \
+  --template-file "$template_file" --mode Incremental \
   --parameters "${parameters[@]}" | tee -a "$RECORD"
 printf '```\n' >> "$RECORD"
 updated="$(list_associations)"

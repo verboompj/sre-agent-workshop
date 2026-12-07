@@ -1,207 +1,93 @@
-# Deploy the VM02 IIS Demo Add-on
+# Module 01: Deploy the VM02 IIS Add-on
 
-Extend the existing CPU Runaway deployment with monitoring for VM02.
-Do not redeploy the existing scenarios or their full infrastructure.
-
-**Scope:** creates a demo event DCR, VM02 DCR association, and initially
-disabled IIS alert. Existing VMs, networking, workspace, and CPU collection
-are preserved. App Service deployment is not implemented yet.
-
-See [Demo Runbooks](demo-runbooks.md) for per-scenario fault injection and
-resolution. These deployment scripts never inject or resolve a fault.
+Run commands from the repository root in the same shell session.
+`$` denotes the prompt; do not type it. Use the actual deployment names.
 
 ## Prerequisites
 
-- Bash: Git Bash, WSL, Linux, or Codespaces.
-- Azure CLI, Bicep, and `jq`.
-- An authenticated Azure account with access to the existing deployment and
-  permission to create monitoring resources and the VM02 association.
-- For apply or `--baseline`, permission to invoke VM Run Command.
-- VM02 running Windows with healthy `AzureMonitorWindowsAgent`, IIS, and the
-  original `cpu-perf` DCR association.
-- The selected pool is Started and local IIS returns HTTP 200.
-- Log Analytics query tooling available for validation. Automatic Azure CLI
-  extension installation is disabled; handle any missing-extension error
-  explicitly rather than continuing.
+Azure CLI with Bicep, `jq`, and an authenticated account are required.
+VM02 must be running Windows with IIS, a healthy Azure Monitor Agent,
+and its existing `cpu-perf` association. The selected pool must be Started
+and local HTTP must return 200.
 
-Run all commands from the repository root in the **same Bash session**.
-Resource names below are defaults, not a verified inventory. Change them to
-match your current deployment. No VM administrator password is required.
+You need monitoring deployment permissions and, for apply or `--baseline`,
+VM Run Command permission. Install missing Log Analytics query tooling only
+when the CLI reports it; automatic extension installation is disabled.
 
-## 1. Set the existing deployment targets
+## 1. Select the existing environment
 
-Replace the subscription UUID and confirm the resource group, VM02, and
-workspace. Do not target VM01 or another scenario's resource group.
-
-```bash
-SUBSCRIPTION_ID='replace-with-your-subscription-uuid'
-TARGET=(
+```console
+$ SUBSCRIPTION_ID='replace-with-your-subscription-uuid'
+$ TARGET=(
   --subscription-id "$SUBSCRIPTION_ID"
   --resource-group rg-srelabcpurunaway
   --vm-name srelabcpurunaway-vm02
   --workspace-name srelabcpurunaway-law
 )
+$ ./demo/scripts/discover.sh "${TARGET[@]}"
 ```
 
-If required, authenticate separately with `az login`. Every script passes
-the specified subscription explicitly; it does not change the default
-subscription or write GitHub repository settings.
+Confirm the returned VM02, Windows computer name, workspace, and CPU
+association. Discovery supports nested and legacy CLI status responses.
+It never starts a VM.
 
-## 2. Discover the current deployment
+## 2. Review and deploy
 
-Read the actual VM02, workspace, and existing DCR associations:
+Review what-if, then apply and enter exact `DEPLOY`:
 
-```bash
-./demo/scripts/discover.sh "${TARGET[@]}"
+```console
+$ ./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}"
+$ ./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" --apply
 ```
 
-Expected: JSON describing the intended VM02 and workspace, with the existing
-`cpu-perf` association. A Markdown execution record is created locally under
-`demo/output/`; discovery does not modify Azure resources.
+This creates `sredemo-vm02-iis-events` (DCR and VM02 association) and
+`sredemo-vm02-iis-alert`. Incremental deployment preserves existing VMs,
+networking, workspace, and CPU collection. Ownership collisions are rejected.
+Git Bash local template paths are converted for Windows CLI; Azure resource
+IDs are not converted.
 
-Stop if discovery fails or any target is unexpected.
+Apply inspects the selected pool and local HTTP without changing guest state.
+Verify separately that the served site uses that pool. System and Application
+events from VM02 add ingestion costs. The IIS alert starts disabled.
 
-Discovery supports both nested `instanceView.statuses` and legacy top-level
-`statuses` responses. Missing or invalid power-state data is reported as
-unknown, not as proof that the VM is stopped. No VM is automatically started.
+## 3. Validate
 
-## 3. Preview the additions
+Wait for ingestion, then check event collection and the healthy guest baseline:
 
-Preview the additive monitoring deployment:
-
-```bash
-./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}"
+```console
+$ ./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" --baseline
 ```
 
-Default mode is **what-if only**. No resource creation or guest Run Command.
+Expected: pool Started, HTTP 200, owned monitoring resources, CPU association
+present, and fresh VM02 events. Missing telemetry is a failure.
+Omit `--baseline` to skip guest Run Command.
 
-Review what-if for these three demo-owned resources:
+## 4. Enable the proven alert
 
-| Resource | Default name |
-| --- | --- |
-| Windows event DCR | `sredemo-vm02-iis-events` |
-| VM02 DCR association | `sredemo-vm02-iis-events` |
-| Scheduled query alert | `sredemo-vm02-iis-alert` |
+After a separately approved fault and recovery, use the actual observed event
+source and ID. Follow the [IIS runbook](./demo-runbooks.md#vm02-iis-app-pool-failure);
+demo-local injection and recovery tools are not implemented yet.
 
-Stop if the preview shows unexpected changes to shared resources. Name
-collisions, mismatched ownership, or changed targets are rejected.
-
-## 4. Apply the monitoring additions
-
-This changes Azure monitoring resources and can increase ingestion costs.
-Review the new preview, then enter exact **`DEPLOY`** when prompted.
-This is not approval to inject or remediate an incident.
-
-```bash
-./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" --apply
+```console
+$ EVENT_SOURCE='replace-with-observed-source'
+$ EVENT_ID='replace-with-observed-id'
+$ ./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" \
+  --enable-alert --event-source "$EVENT_SOURCE" --event-id "$EVENT_ID" --apply
 ```
 
-After confirmation, the script inspects the pool and local HTTP response
-through VM Run Command. A failed baseline blocks resource deployment; the
-script does not install IIS or start/stop the pool.
+Enabling requires a matching event within 30 minutes: VM resource ID, computer,
+source, event ID, pool name, and stopped/terminated description. Restore the
+healthy baseline before apply. The alert evaluates a five-minute window.
 
-It then applies the template in **Incremental** mode and checks that VM02's
-original CPU association remains unchanged.
-
-Expected: monitoring deployed, CPU association preserved, no fault injected.
-The alert is disabled until its actual failure signature is proven.
-
-The DCR collects System and Application events, including informational
-events, from VM02 only. Monitor ingestion costs during the demo.
-
-## 5. Validate collection and guest baseline
-
-Wait for event ingestion first. Missing recent telemetry is a validation
-failure, not a healthy result.
-
-```bash
-./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" --baseline
-```
-
-Expected:
-
-- Selected pool Started and local HTTP 200.
-- Demo resources owned by this deployment and associated with VM02.
-- Original CPU association present.
-- Matching VM02 Event rows within the last 30 minutes.
-- Explicit report that the alert remains disabled.
-
-Without `--baseline`, validation does not invoke guest Run Command:
-
-```bash
-./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}"
-```
-
-Separately verify that the served site uses the selected pool, that private
-operator access works, and that VM01 remains healthy. The local HTTP baseline
-does not prove those conditions.
-
-## 6. Enable the alert only after proven fault evidence
-
-This is **not part of initial deployment**. Follow the
-[VM02 runbook](demo-runbooks.md#scenario-2-vm02-iis-app-pool-failure) for a
-separately authorized controlled fault and recovery. Demo-local injection
-and approval-gated recovery tools are not implemented yet.
-
-Observe the actual event source and ID, and verify that the event describes
-the selected pool's stopped/terminated transition. Do not guess an event ID.
-Restore the healthy baseline before applying the enabled alert.
-
-The script requires matching VM02 fault telemetry from the last 30 minutes.
-If a normal pool stop emits no suitable event, leave the alert disabled.
-A reliable availability or pool-state signal then needs a separate change.
-
-```bash
-EVENT_SOURCE='replace-with-observed-source'
-EVENT_ID='replace-with-observed-id'
-./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" \
-  --enable-alert \
-  --event-source "$EVENT_SOURCE" \
-  --event-id "$EVENT_ID" \
-  --apply
-```
-
-Type `DEPLOY` after reviewing what-if. The query matches VM resource ID,
-computer name, source, event ID, pool name, and stopped/terminated text.
-The enabled alert evaluates a five-minute window.
-
-Validate the fault evidence separately:
-
-```bash
-./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" \
-  --event-source "$EVENT_SOURCE" \
-  --event-id "$EVENT_ID"
-```
-
-An already enabled alert cannot be silently disabled by rerunning the default
-deployment command. Supply its evidence options again; the same 30-minute
-evidence requirement applies.
-
-Actual alert delivery and SRE Agent incident routing still require live
-verification; these scripts do not configure that routing.
-
-## Custom names
-
-For a different demo prefix or verified pool, add these arguments to `TARGET`
-before discovery and reuse them for every subsequent command:
-
-```bash
-TARGET+=(--prefix mydemo-vm02-iis --app-pool DefaultAppPool)
-```
-
-Changing targets under an existing owned resource name is rejected. Do not
-use a new prefix merely to bypass a collision.
+If a pool stop produces no suitable event, leave the alert disabled and design
+an availability/pool-state signal. Rerunning an enabled alert requires its
+evidence options; it is never silently disabled. Confirm alert delivery and
+SRE Agent routing separately.
 
 ## Records and cleanup
 
-Every script writes a local Markdown record under `demo/output/`, with target
-metadata and exit status. Preview and deployment records also capture command
-results. Link real evidence in the
-[execution table](demo-runbooks.md#per-scenario-execution-records).
+Execution records stay under `demo/output/`. Cleanup tooling is pending.
+Do not run scenario resource-group cleanup against this shared deployment;
+remove only recorded demo-owned additions after review.
 
-**Demo cleanup scripting is not implemented yet.** Do not run any existing
-scenario's resource-group cleanup against this shared environment.
-Remove only explicitly recorded demo-owned additions after review.
-
-No live deployment has been performed as part of building these scripts.
-Local validation is recorded in [README.md](README.md).
+**Next:** [Run and recover the incidents](./demo-runbooks.md).
