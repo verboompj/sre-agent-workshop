@@ -187,8 +187,23 @@ if (\$response.StatusCode -ne 200) { throw 'Local IIS baseline is not HTTP 200.'
 Write-Output 'SRE_DEMO_BASELINE_OK'"
   result="$(azure vm run-command invoke --resource-group "$RESOURCE_GROUP" --name "$VM_NAME" \
     --command-id RunPowerShellScript --scripts "$script")"
-  jq -e 'any(.value[]; .code == "ProvisioningState/succeeded" and (.message | contains("SRE_DEMO_BASELINE_OK")))' \
-    <<< "$result" >/dev/null || fail "Guest baseline inspection failed. Pool and HTTP state were not changed."
+  printf '\n## Guest baseline output\n\n```json\n%s\n```\n' "$result" >> "$RECORD"
+  if ! jq -e '
+    (.value | type == "array") and
+    any(.value[];
+      .code == "ComponentStatus/StdOut/succeeded" and
+      (.message | type == "string") and
+      (.message | split("\n") | any(.[]; rtrimstr("\r") == "SRE_DEMO_BASELINE_OK"))) and
+    all(.value[];
+      .level != "Error" and
+      ((.code // "") | endswith("/failed") | not) and
+      (if .code == "ComponentStatus/StdErr/succeeded" then
+        ((.message // "") | test("\\S") | not)
+       else true end))
+  ' <<< "$result" >/dev/null; then
+    printf 'Guest Run Command output:\n%s\n' "$result" >&2
+    fail "Guest baseline inspection failed. Pool and HTTP state were not changed."
+  fi
 }
 
 start_record() {

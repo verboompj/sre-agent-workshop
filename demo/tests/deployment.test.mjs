@@ -39,8 +39,10 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       associations: [{ name: 'cpu-perf', properties: { dataCollectionRuleId: 'cpu-dcr' } }],
       resources: [],
       logs: [{ TableName: 'PrimaryResult', Count: 1 }],
-      baseline: { value: [{ code: 'ProvisioningState/succeeded',
-        message: 'SRE_DEMO_BASELINE_OK' }] },
+      baseline: { value: [
+        { code: 'ComponentStatus/StdOut/succeeded', level: 'Info', message: 'SRE_DEMO_BASELINE_OK\r\n' },
+        { code: 'ComponentStatus/StdErr/succeeded', level: 'Info', message: '' },
+      ] },
     };
     if (scenario === 'linux') fixtures.vm.storageProfile.osDisk.osType = 'Linux';
     if (scenario === 'stopped') fixtures.instance.instanceView.statuses[0].code = 'PowerState/deallocated';
@@ -50,7 +52,15 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       fixtures.instance.instanceView.statuses = [{ code: 'ProvisioningState/succeeded' }];
     }
     if (['no-telemetry', 'owned-no-telemetry'].includes(scenario)) fixtures.logs[0].Count = 0;
-    if (scenario === 'bad-baseline') fixtures.baseline.value[0].message = 'Pool is stopped';
+    if (scenario === 'bad-baseline') {
+      fixtures.baseline.value[0].message = '';
+      fixtures.baseline.value[1].message = 'Target pool is not started.';
+    }
+    if (scenario === 'baseline-stderr') fixtures.baseline.value[1].message = 'HTTP baseline failed.';
+    if (scenario === 'baseline-marker-stderr') {
+      fixtures.baseline.value[0].message = '';
+      fixtures.baseline.value[1].message = 'SRE_DEMO_BASELINE_OK';
+    }
     const tags = { demo: 'sredemo-vm02-iis', targetVm: vmId,
       targetWorkspace: workspaceId, appPool: 'DefaultAppPool' };
     if (['owned', 'owned-no-telemetry', 'wrong-association', 'enabled', 'collision'].includes(scenario)) {
@@ -262,7 +272,17 @@ test('apply refuses an unhealthy IIS baseline before creating monitoring resourc
   const result = run('deploy-vm02-iis.sh', ['--apply'], 'bad-baseline', 'DEPLOY\n');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Guest baseline inspection failed/);
+  assert.match(result.stderr, /Target pool is not started/);
   assert.doesNotMatch(result.commands, /deployment group create/);
+});
+
+test('Run Command transport success cannot hide guest stderr or a marker in stderr', () => {
+  for (const scenario of ['baseline-stderr', 'baseline-marker-stderr']) {
+    const result = run('deploy-vm02-iis.sh', ['--apply'], scenario, 'DEPLOY\n');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Guest baseline inspection failed/);
+    assert.doesNotMatch(result.commands, /deployment group create/);
+  }
 });
 
 test('apply detects a changed CPU association after deployment', () => {

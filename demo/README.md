@@ -82,6 +82,7 @@ Do not include secrets.
 | 2026-12-07 | User execution | Discovery status-shape error corrected; deployment attempt exposed Git Bash template-path conversion error |
 | 2026-12-07 | Path correction | Local template path converted for Windows CLI; Azure resource IDs preserved |
 | 2026-12-07 | Validation | All 17 tests passed, including compiled ARM and native-path checks; shell syntax and documentation links passed |
+| 2026-12-07 | Baseline correction | Accept Run Command stdout status, require the success marker with no guest errors, and record guest diagnostics |
 
 Local checks do not prove live readiness. No successful live deployment or
 incident recovery has been recorded.

@@ -49,6 +49,7 @@ IDs are not converted.
 Apply inspects the selected pool and local HTTP without changing guest state.
 Verify separately that the served site uses that pool. System and Application
 events from VM02 add ingestion costs. The IIS alert starts disabled.
+Guest failures print the Run Command output and save it in the execution record.
 
 ## 3. Validate
 
