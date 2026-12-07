@@ -32,7 +32,7 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
       account: { id: subscription, name: 'Test subscription' },
       vm: { id: vmId, location: 'eastus2', osProfile: { computerName: 'srecpu02' },
         storageProfile: { osDisk: { osType: 'Windows' } } },
-      instance: { statuses: [{ code: 'PowerState/running' }] },
+      instance: { instanceView: { statuses: [{ code: 'PowerState/running' }] } },
       ama: { provisioningState: 'Succeeded' },
       workspace: { id: workspaceId, location: 'eastus2',
         customerId: '22222222-2222-2222-2222-222222222222' },
@@ -43,7 +43,12 @@ function run(script, extra = [], scenario = '', input = '', targetOptions = opti
         message: 'SRE_DEMO_BASELINE_OK' }] },
     };
     if (scenario === 'linux') fixtures.vm.storageProfile.osDisk.osType = 'Linux';
-    if (scenario === 'stopped') fixtures.instance.statuses[0].code = 'PowerState/deallocated';
+    if (scenario === 'stopped') fixtures.instance.instanceView.statuses[0].code = 'PowerState/deallocated';
+    if (scenario === 'legacy-instance-view') fixtures.instance = fixtures.instance.instanceView;
+    if (scenario === 'missing-statuses') fixtures.instance = { instanceView: {} };
+    if (scenario === 'unknown-power-state') {
+      fixtures.instance.instanceView.statuses = [{ code: 'ProvisioningState/succeeded' }];
+    }
     if (['no-telemetry', 'owned-no-telemetry'].includes(scenario)) fixtures.logs[0].Count = 0;
     if (scenario === 'bad-baseline') fixtures.baseline.value[0].message = 'Pool is stopped';
     const tags = { demo: 'sredemo-vm02-iis', targetVm: vmId,
@@ -124,6 +129,21 @@ test('discovery resolves the existing VM and preserves CPU association evidence'
   assert.doesNotMatch(result.commands, /deployment group create|run-command invoke/);
   for (const line of result.commands.trim().split('\n')) {
     assert.ok(line.includes(`--subscription ${subscription}`), line);
+  }
+});
+
+test('discovery accepts legacy top-level instance-view statuses', () => {
+  const result = run('discover.sh', [], 'legacy-instance-view');
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('missing VM power state is not misreported as stopped', () => {
+  for (const scenario of ['missing-statuses', 'unknown-power-state']) {
+    const result = run('discover.sh', [], scenario);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Unable to determine VM power state/);
+    assert.doesNotMatch(result.stderr, /not running|Cannot iterate over null/);
+    assert.doesNotMatch(result.commands, /deployment group|run-command invoke/);
   }
 });
 

@@ -11,8 +11,7 @@ repository defaults, not a verified inventory of the live environment.
 
 See [Demo Runbooks](demo-runbooks.md) for per-scenario fault injection,
 investigation, resolution, reset, and evidence recording.
-See [Deployment Guide](deploy.md) for step-by-step Bash commands and
-script execution callouts.
+See [Deployment Guide](deploy.md) for step-by-step Bash commands.
 
 This is an isolated demo extension, not a replacement for the workshop:
 
@@ -332,6 +331,9 @@ connection strings, or other secrets.
 | 2026-12-07 | CLI dependency check | Local monitor-control-service extension absent; association discovery uses core ARM REST instead, with no extension installed |
 | 2026-12-07 | Publication authorized | User requested commit and push of demo work to `demo/vm02-iis-addon` only; main and unrelated changes excluded |
 | 2026-12-07 | Deployment page | Added `deploy.md` with script execution callouts, prerequisites, preview/apply, validation, and evidence-gated alert enablement |
+| 2026-12-07 | Discovery correction | Reproduced nested Azure CLI `instanceView.statuses` response; support both nested and legacy status arrays and distinguish missing power state from stopped VM |
+| 2026-12-07 | Correction validation | All 15 Bash deployment tests passed, including the reproduced discovery error; shell syntax and deployment documentation links passed |
+| 2026-12-07 | Deployment layout | Matched the prerequisite guide layout: short prose and direct executable commands in fenced Bash blocks |
 
 **Next authorization needed:** live discovery/preview, followed by reviewed
 deployment. Isolated injection/recovery/cleanup tools and PaaS remain separate

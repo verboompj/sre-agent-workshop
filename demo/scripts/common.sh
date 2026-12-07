@@ -84,7 +84,7 @@ list_associations() {
 }
 
 discover() {
-  local account vm instance ama workspace
+  local account vm instance statuses power_state ama workspace
   account="$(azure account show)"
   [[ "$(jq -r '.id' <<< "$account" | tr '[:upper:]' '[:lower:]')" == "${SUBSCRIPTION_ID,,}" ]] ||
     fail "Azure returned a different subscription."
@@ -94,8 +94,13 @@ discover() {
   [[ "$COMPUTER_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,14}$ ]] || fail "Invalid Windows computer name."
   [[ "$(jq -r '.storageProfile.osDisk.osType' <<< "$vm")" == Windows ]] || fail "Target must be a Windows VM."
   instance="$(azure vm get-instance-view --resource-group "$RESOURCE_GROUP" --name "$VM_NAME")"
-  jq -e 'any(.statuses[]; .code == "PowerState/running")' <<< "$instance" >/dev/null ||
-    fail "Target VM is not running; start it explicitly before deployment."
+  statuses="$(jq -e '.instanceView.statuses // .statuses | select(type == "array")' <<< "$instance")" ||
+    fail "Unable to determine VM power state: instance-view statuses are missing or invalid."
+  power_state="$(jq -er '[.[] | .code | select(type == "string") | select(startswith("PowerState/"))] |
+    if length == 1 then .[0] else empty end' <<< "$statuses")" ||
+    fail "Unable to determine VM power state: expected exactly one PowerState status."
+  [[ "$power_state" == PowerState/running ]] ||
+    fail "Target VM is not running ($power_state); start it explicitly before deployment."
   ama="$(azure vm extension show --resource-group "$RESOURCE_GROUP" --vm-name "$VM_NAME" --name AzureMonitorWindowsAgent)"
   jq -e '.provisioningState == "Succeeded"' <<< "$ama" >/dev/null || fail "Azure Monitor Agent is not healthy."
   workspace="$(azure monitor log-analytics workspace show --resource-group "$RESOURCE_GROUP" --workspace-name "$WORKSPACE_NAME")"

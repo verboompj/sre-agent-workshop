@@ -30,9 +30,8 @@ match your current deployment. No VM administrator password is required.
 
 ## 1. Set the existing deployment targets
 
-> [!IMPORTANT]
-> Replace the subscription UUID and confirm the resource group, VM02, and
-> workspace. Do not target VM01 or another scenario's resource group.
+Replace the subscription UUID and confirm the resource group, VM02, and
+workspace. Do not target VM01 or another scenario's resource group.
 
 ```bash
 SUBSCRIPTION_ID='replace-with-your-subscription-uuid'
@@ -50,14 +49,10 @@ subscription or write GitHub repository settings.
 
 ## 2. Discover the current deployment
 
-> [!TIP]
-> **Script to execute:** `bash demo/scripts/discover.sh "${TARGET[@]}"`
->
-> Read-only Azure discovery. Records the actual VM resource ID, Windows
-> computer name, workspace, and existing DCR associations.
+Read the actual VM02, workspace, and existing DCR associations:
 
 ```bash
-bash demo/scripts/discover.sh "${TARGET[@]}"
+./demo/scripts/discover.sh "${TARGET[@]}"
 ```
 
 Expected: JSON describing the intended VM02 and workspace, with the existing
@@ -66,17 +61,19 @@ Expected: JSON describing the intended VM02 and workspace, with the existing
 
 Stop if discovery fails or any target is unexpected.
 
+Discovery supports both nested `instanceView.statuses` and legacy top-level
+`statuses` responses. Missing or invalid power-state data is reported as
+unknown, not as proof that the VM is stopped. No VM is automatically started.
+
 ## 3. Preview the additions
 
-> [!TIP]
-> **Script to execute:** `bash demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}"`
->
-> Default mode is **what-if only**. It does not create resources or invoke
-> guest Run Command.
+Preview the additive monitoring deployment:
 
 ```bash
-bash demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}"
+./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}"
 ```
+
+Default mode is **what-if only**. No resource creation or guest Run Command.
 
 Review what-if for these three demo-owned resources:
 
@@ -91,15 +88,12 @@ collisions, mismatched ownership, or changed targets are rejected.
 
 ## 4. Apply the monitoring additions
 
-> [!WARNING]
-> **Script to execute:** `bash demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" --apply`
->
-> This changes Azure monitoring resources and can increase ingestion costs.
-> Review the new preview, then enter exact **`DEPLOY`** when prompted.
-> This is not approval to inject or remediate an incident.
+This changes Azure monitoring resources and can increase ingestion costs.
+Review the new preview, then enter exact **`DEPLOY`** when prompted.
+This is not approval to inject or remediate an incident.
 
 ```bash
-bash demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" --apply
+./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" --apply
 ```
 
 After confirmation, the script inspects the pool and local HTTP response
@@ -117,14 +111,11 @@ events, from VM02 only. Monitor ingestion costs during the demo.
 
 ## 5. Validate collection and guest baseline
 
-> [!TIP]
-> **Script to execute:** `bash demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" --baseline`
->
-> Wait for event ingestion first. Missing recent telemetry is a validation
-> failure, not a healthy result.
+Wait for event ingestion first. Missing recent telemetry is a validation
+failure, not a healthy result.
 
 ```bash
-bash demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" --baseline
+./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" --baseline
 ```
 
 Expected:
@@ -138,7 +129,7 @@ Expected:
 Without `--baseline`, validation does not invoke guest Run Command:
 
 ```bash
-bash demo/scripts/validate-vm02-iis.sh "${TARGET[@]}"
+./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}"
 ```
 
 Separately verify that the served site uses the selected pool, that private
@@ -156,19 +147,14 @@ Observe the actual event source and ID, and verify that the event describes
 the selected pool's stopped/terminated transition. Do not guess an event ID.
 Restore the healthy baseline before applying the enabled alert.
 
-> [!WARNING]
-> **Script to execute after evidence is verified:** the command below with
-> `--enable-alert`, the actual event source/ID, and `--apply`.
->
-> The script requires matching VM02 fault telemetry from the last 30 minutes.
-> If a normal pool stop emits no suitable event, leave the alert disabled.
-> A reliable availability or pool-state signal then needs a separate change.
+The script requires matching VM02 fault telemetry from the last 30 minutes.
+If a normal pool stop emits no suitable event, leave the alert disabled.
+A reliable availability or pool-state signal then needs a separate change.
 
 ```bash
 EVENT_SOURCE='replace-with-observed-source'
 EVENT_ID='replace-with-observed-id'
-
-bash demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" \
+./demo/scripts/deploy-vm02-iis.sh "${TARGET[@]}" \
   --enable-alert \
   --event-source "$EVENT_SOURCE" \
   --event-id "$EVENT_ID" \
@@ -182,7 +168,7 @@ The enabled alert evaluates a five-minute window.
 Validate the fault evidence separately:
 
 ```bash
-bash demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" \
+./demo/scripts/validate-vm02-iis.sh "${TARGET[@]}" \
   --event-source "$EVENT_SOURCE" \
   --event-id "$EVENT_ID"
 ```
@@ -213,10 +199,9 @@ metadata and exit status. Preview and deployment records also capture command
 results. Link real evidence in the
 [execution table](demo-runbooks.md#per-scenario-execution-records).
 
-> [!CAUTION]
-> Demo cleanup scripting is not implemented yet. Do not run any existing
-> scenario's resource-group cleanup against this shared environment.
-> Remove only explicitly recorded demo-owned additions after review.
+**Demo cleanup scripting is not implemented yet.** Do not run any existing
+scenario's resource-group cleanup against this shared environment.
+Remove only explicitly recorded demo-owned additions after review.
 
 No live deployment has been performed as part of building these scripts.
 Local validation is recorded in [README.md](README.md).
